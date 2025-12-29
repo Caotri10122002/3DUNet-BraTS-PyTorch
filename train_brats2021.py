@@ -45,10 +45,21 @@ def train(args, epoch, model, train_loader, loss_fn, optimizer, scheduler, scale
 
         with autocast((args.amp) and (scaler is not None)):
             # forward
-            # TODO: adapt to deep supervision
             preds = model(image)
-            bce_loss, dsc_loss = loss_fn(preds, label)
-            loss = bce_loss + dsc_loss
+            if isinstance(preds, list):
+                # deep supervision
+                bce_loss, dsc_loss = 0, 0
+                loss = 0
+                weights = [1 / (2**i) for i in range(len(preds))]
+
+                for i, pred in enumerate(preds):
+                    l_bce, l_dsc = loss_fn(pred, label)
+                    bce_loss += weights[i] * l_bce
+                    dsc_loss += weights[i] * l_dsc
+                    loss += weights[i] * (l_bce + l_dsc)
+            else:
+                bce_loss, dsc_loss = loss_fn(preds, label)
+                loss = bce_loss + dsc_loss
 
         # compute gradient and do optimizer step
         optimizer.zero_grad()
@@ -56,13 +67,16 @@ def train(args, epoch, model, train_loader, loss_fn, optimizer, scheduler, scale
             scaler.scale(loss).backward()
             if args.clip_grad:
                 scaler.unscale_(optimizer)  # enable grad clipping
-                nn.utils.clip_grad_norm_(model.parameters(), 10)
+        else:
+            loss.backward()
+
+        if args.clip_grad:
+            nn.utils.clip_grad_norm_(model.parameters(), 10)
+
+        if args.amp and scaler is not None:
             scaler.step(optimizer)
             scaler.update()
         else:
-            loss.backward()
-            if args.clip_grad:
-                nn.utils.clip_grad_norm_(model.parameters(), 10)
             optimizer.step()
 
         # logging
