@@ -198,7 +198,7 @@ class MultiEncoderUNet(nn.Module):
 if __name__ == "__main__":
     block_kwargs = {
         "kernel_size": 3, 
-        "conv_bias": True, 
+
         "dropout_prob": None, 
         "norm_key": 'instance'
     }
